@@ -12,6 +12,10 @@ A Claude Code mod: one row of controls above the prompt in the Claude desktop ap
 
 Each control updates at once and rolls back with a notice when the app refuses the change. The app may ask once before it changes a session's model or effort.
 
+The row follows the session: pin, unread, model and effort changed anywhere else (the sidebar, the app's model picker) show within about 3 seconds. A value you press here holds until the app reports it, or for at most a minute. The row reads the app over MCP, so polling runs no tool-call or permission hooks, and only interactive sessions poll.
+
+When the prompt box is too narrow for the labels, the radios collapse to icons: crown and feather for the models, signal bars for effort, a bolt for ultracode. A plain terminal shows short letters instead.
+
 ## Requirements
 
 - Claude Code 2.1.345 or later with mods on.
