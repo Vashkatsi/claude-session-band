@@ -128,6 +128,7 @@ test('a refused app call puts the button back and says why', async ($, on) => {
 test('model ids match by family, so a suffixed id still selects its radio', () => {
   expect(modelOptionOf('claude-opus-5-5[1m]')?.key).toBe('opus')
   expect(modelOptionOf('claude-fable-5-2')?.key).toBe('fable')
+  expect(modelOptionOf('claude-sonnet-5-5')?.key).toBe('sonnet')
   expect(modelOptionOf('claude-haiku-5-5')).toBeUndefined()
   expect(isSameValue('model', 'claude-opus-5-5[1m]', 'claude-opus-5-5')).toBe(true)
   expect(isSameValue('effort', 'high', 'max')).toBe(false)
@@ -258,6 +259,43 @@ test('a refused second press keeps the first press held', async ($, on) => {
   await ui.press({ key: 'model:opus' })
   await clock.advance(3000)
   expect(JSON.stringify(await ui.find({ type: 'Button', key: 'model:fable' }))).toContain(SELECTED)
+  await ui.unmount()
+})
+
+test('a desktop session started over the SDK shows the app model, effort and pin as soon as the band draws', async ($, on) => {
+  const clock = mock.clock(on)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('settings.read', () => ({ value: { ultracode: false } }))
+  appOverMcp(on, () => ({ pinned: true, state: 'idle', model: 'claude-opus-5-5', effort: 'high' }))
+
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await clock.settle()
+  expect(JSON.stringify(await ui.find({ type: 'Button', key: 'pin' }))).toContain(JSON.stringify(ICONS.pinned).slice(1, -1))
+  expect(JSON.stringify(await ui.find({ type: 'Button', key: 'model:opus' }))).toContain(SELECTED)
+  expect(JSON.stringify(await ui.find({ type: 'Button', key: 'effort:high' }))).toContain(SELECTED)
+  await ui.unmount()
+})
+
+test('an app that is not reachable at start is read again on the next tick', async ($, on) => {
+  const clock = mock.clock(on)
+  let isAppReady = false
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('settings.read', () => ({ value: { ultracode: false } }))
+  on('mcp.call', () =>
+    isAppReady
+      ? { value: { content: [{ type: 'text', text: '{"pinned":false,"state":"idle","model":"claude-sonnet-5-5","effort":"max"}' }], isError: false } }
+      : { value: { content: [{ type: 'text', text: 'server not connected' }], isError: true } },
+  )
+  on('tool.call', () => ({ deny: 'not connected' }))
+
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await clock.settle()
+  isAppReady = true
+  await clock.advance(3000)
+  expect(JSON.stringify(await ui.find({ type: 'Button', key: 'model:sonnet' }))).toContain(SELECTED)
+  expect(JSON.stringify(await ui.find({ type: 'Button', key: 'effort:max' }))).toContain(SELECTED)
   await ui.unmount()
 })
 

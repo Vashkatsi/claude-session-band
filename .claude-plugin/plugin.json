@@ -1,7 +1,7 @@
 {
   "name": "session-band",
-  "version": "0.1.0",
-  "description": "Band above the prompt: pin, mark unread, Opus/Fable model and effort radios, Ultracode toggle",
+  "version": "0.2.0",
+  "description": "Band above the prompt: pin, mark unread, Opus/Fable/Sonnet model and effort radios, Ultracode toggle",
   "author": { "name": "Vashkatsi" },
   "repository": "https://github.com/Vashkatsi/claude-session-band",
   "license": "MIT",

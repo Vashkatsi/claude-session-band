@@ -16,6 +16,7 @@ const CROWN_PATHS =
   '<path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/>'
 const FEATHER_PATHS =
   '<path d="M12.67 19a2 2 0 0 0 1.416-.588l6.154-6.172a6 6 0 0 0-8.49-8.49L5.586 9.914A2 2 0 0 0 5 11.328V18a1 1 0 0 0 1 1z"/><path d="M16 8 2 22"/><path d="M17.5 15H9"/>'
+const MUSIC_PATHS = '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'
 const ZAP_PATHS =
   '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>'
 const PIN_PATHS =
@@ -35,6 +36,7 @@ const effortBars = (level: number) => (color: string) =>
 export const MODELS: readonly Option[] = [
   { key: 'opus', label: 'Opus', short: 'O', value: 'claude-opus-5-5', icon: color => lineIcon(CROWN_PATHS, color) },
   { key: 'fable', label: 'Fable', short: 'F', value: 'claude-fable-5-2', icon: color => lineIcon(FEATHER_PATHS, color) },
+  { key: 'sonnet', label: 'Sonnet', short: 'S', value: 'claude-sonnet-5-5', icon: color => lineIcon(MUSIC_PATHS, color) },
 ]
 
 export const EFFORTS: readonly Option[] = [
@@ -128,9 +130,6 @@ export const parseFacts = (sessionJson: string): LoadedFacts => {
 const APP_SESSION_SERVER = 'ccd_session_mgmt'
 const GET_SESSION_INPUT = { session_id: 'self' } as const
 
-type AppSessionReader = 'mcp' | 'tool' | 'none'
-let appSessionReader: AppSessionReader = 'mcp'
-
 const textOf = (result: McpToolResult): string =>
   result.content.flatMap(block => (block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])).join('')
 
@@ -140,18 +139,14 @@ const readAppSessionOverMcp = async ($: EngineInterface): Promise<string> => {
   return textOf(result)
 }
 
-const readAppSession = async ($: EngineInterface): Promise<string | undefined> => {
-  if (appSessionReader === 'mcp') {
-    const text = await readAppSessionOverMcp($).catch(() => undefined)
-    if (text !== undefined) return text
-    appSessionReader = 'tool'
-  }
-  if (appSessionReader === 'none') return undefined
+const readAppSessionOverTool = async ($: EngineInterface): Promise<string | undefined> => {
   const result = await $.tool.call({ tool: `mcp__${APP_SESSION_SERVER}__get_session`, ...GET_SESSION_INPUT }).catch(() => undefined)
-  if (result === undefined) appSessionReader = 'none'
   if (result === undefined || ('deny' in result && result.deny !== undefined) || result.isError) return undefined
   return result.text
 }
+
+const readAppSession = async ($: EngineInterface): Promise<string | undefined> =>
+  (await readAppSessionOverMcp($).catch(() => undefined)) ?? readAppSessionOverTool($)
 
 const loadFacts = async ($: EngineInterface): Promise<LoadedFacts> => {
   const sessionJson = await readAppSession($)
@@ -223,9 +218,13 @@ const refreshFacts = ($: EngineInterface): Promise<void> =>
     refreshInFlight = undefined
   }))
 
-const startSync = ($: EngineInterface): void => {
+const stopSync = (): void => {
   syncTimer?.cancel()
-  appSessionReader = 'mcp'
+  syncTimer = undefined
+}
+
+const ensureSync = ($: EngineInterface): void => {
+  if (syncTimer !== undefined) return
   void refreshFacts($).catch(() => undefined)
   syncTimer = $.clock.every(SYNC_INTERVAL_MS, () => void refreshFacts($).catch(() => undefined))
 }
@@ -304,9 +303,8 @@ const toggleUltracode = async ($: EngineInterface): Promise<void> => {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    const result = await next(e)
-    if (e.isInteractive) startSync($)
-    return result
+    stopSync()
+    return next(e)
   })
 
   on('command.run', { command: 'effort' }, async ($, e, next) => {
@@ -328,6 +326,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
+    ensureSync($)
     const facts = (await read($, factsAtom)) ?? UNKNOWN_FACTS
     const elements = $.ui.resolve(e)
     const { Box, Button, Text } = elements
