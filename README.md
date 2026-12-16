@@ -2,7 +2,7 @@
 
 A Claude Code mod: one row of controls above the prompt in the Claude desktop app's Code tab.
 
-![session-band above the prompt box: pin, unread, Opus and Fable, effort levels and Ultracode](docs/session-band.png)
+![session-band above the prompt box: pinned session, Opus and High selected, Fable, Sonnet, other effort levels and Ultracode](docs/session-band.png)
 
 | Control | What it does |
 | --- | --- |
