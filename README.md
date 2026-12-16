@@ -49,7 +49,7 @@ claude plugin test .
 npm install && npm run typecheck
 ```
 
-`claude plugin validate .` skips the type check: it needs about 4 GB, past the validator's limit. CI runs `npm run typecheck`.
+`claude plugin validate .` skips the type check: it needs about 4 GB, past the validator's limit. `npm run typecheck` reads the API declarations in `.claude-plugin/types/`, which Claude Code writes beside the mod when it loads it from this folder; they are not in git, so CI runs the tests and leaves the type check to a local run.
 
 ## Releasing
 

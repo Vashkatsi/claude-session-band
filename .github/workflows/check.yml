@@ -6,18 +6,15 @@ on:
   pull_request:
 
 jobs:
-  typecheck:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
+      - run: npm install -g @anthropic-ai/claude-code@2.1.347
+      - run: claude plugin test .
 
   version:
     runs-on: ubuntu-latest
