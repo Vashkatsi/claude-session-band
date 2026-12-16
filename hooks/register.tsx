@@ -19,16 +19,17 @@ const FEATHER_PATHS =
 const MUSIC_PATHS = '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'
 const ZAP_PATHS =
   '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>'
+const GAUGE_PATHS = '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>'
 const PIN_PATHS =
   '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>'
 
-const BAR_HEIGHTS = [5, 9, 13, 17] as const
+const BAR_HEIGHTS = [4, 7, 10, 13, 16] as const
 
 const effortBars = (level: number) => (color: string) =>
   lineIcon(
     BAR_HEIGHTS.map(
       (height, index) =>
-        `<rect x="${3 + index * 5}" y="${20 - height}" width="3" height="${height}" rx="1" fill="${index < level ? color : 'none'}"/>`,
+        `<rect x="${2 + index * 4.25}" y="${20 - height}" width="2.5" height="${height}" rx="1" fill="${index < level ? color : 'none'}"/>`,
     ).join(''),
     color,
   )
@@ -40,15 +41,18 @@ export const MODELS: readonly Option[] = [
 ]
 
 export const EFFORTS: readonly Option[] = [
-  { key: 'medium', label: 'Medium', short: 'M', value: 'medium', icon: effortBars(1) },
-  { key: 'high', label: 'High', short: 'H', value: 'high', icon: effortBars(2) },
-  { key: 'extra', label: 'Extra', short: 'X', value: 'xhigh', icon: effortBars(3) },
-  { key: 'max', label: 'Max', short: 'Mx', value: 'max', icon: effortBars(4) },
+  { key: 'low', label: 'Low', short: 'L', value: 'low', icon: effortBars(1) },
+  { key: 'medium', label: 'Medium', short: 'M', value: 'medium', icon: effortBars(2) },
+  { key: 'high', label: 'High', short: 'H', value: 'high', icon: effortBars(3) },
+  { key: 'extra', label: 'Extra', short: 'X', value: 'xhigh', icon: effortBars(4) },
+  { key: 'max', label: 'Max', short: 'Mx', value: 'max', icon: effortBars(5) },
 ]
 
 const ULTRACODE_OPTIONS: readonly Option[] = [
   { key: 'on', label: 'Ultracode', short: 'U', value: 'on', icon: color => lineIcon(ZAP_PATHS, color) },
 ]
+
+const FAST_OPTIONS: readonly Option[] = [{ key: 'on', label: 'Fast', short: 'Fs', value: 'on', icon: color => lineIcon(GAUGE_PATHS, color) }]
 
 export const ICONS = {
   unpinned: lineIcon(PIN_PATHS),
@@ -67,27 +71,35 @@ const segmentColumns = (option: Option): number => option.label.length + 2
 
 export const FULL_BAND_COLUMNS =
   2 * ICON_BUTTON_COLUMNS +
-  [MODELS, EFFORTS, ULTRACODE_OPTIONS].reduce((sum, options) => sum + options.reduce((width, option) => width + segmentColumns(option), 0), 0) +
-  3 * GROUP_GAP_COLUMNS
+  [MODELS, EFFORTS, ULTRACODE_OPTIONS, FAST_OPTIONS].reduce((sum, options) => sum + options.reduce((width, option) => width + segmentColumns(option), 0), 0) +
+  4 * GROUP_GAP_COLUMNS
 
 export const isCompactWidth = (bodyColumns: number): boolean => bodyColumns < FULL_BAND_COLUMNS
 
 const factsAtom = atom({ plugin: 'session-band', key: 'facts' } as const, null as SessionFacts | null, {
-  shape: 'facts-2',
+  shape: 'facts-3',
 })
 
-const UNKNOWN_FACTS: SessionFacts = { pinned: false, unread: false, model: '', effort: '', ultracode: false }
+const UNKNOWN_FACTS: SessionFacts = { pinned: false, unread: false, model: '', effort: '', ultracode: false, fast: false, isFastAvailable: false }
 
 type Field = keyof SessionFacts
 
-const FIELDS: readonly Field[] = ['pinned', 'unread', 'model', 'effort', 'ultracode']
+const FIELDS: readonly Field[] = ['pinned', 'unread', 'model', 'effort', 'ultracode', 'fast', 'isFastAvailable']
 
 export type LoadedFacts = { [F in Field]: SessionFacts[F] | undefined }
 
-const NOTHING_LOADED: LoadedFacts = { pinned: undefined, unread: undefined, model: undefined, effort: undefined, ultracode: undefined }
+const NOTHING_LOADED: LoadedFacts = Object.fromEntries(FIELDS.map(field => [field, undefined])) as LoadedFacts
 
 export const modelOptionOf = (model: string): Option | undefined =>
   MODELS.find(option => model === option.value || model.toLowerCase().includes(option.key))
+
+export const newestOfFamily = (model: string, appText: string): string | undefined => {
+  const family = modelOptionOf(model)?.key
+  return (appText.match(/claude-[a-z]+-[0-9][\w-]*/g) ?? [])
+    .filter(id => modelOptionOf(id)?.key === family)
+    .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))
+    .at(-1)
+}
 
 const callAppTool = async ($: EngineInterface, tool: `mcp__${string}__${string}`, input: Record<string, unknown>): Promise<void> => {
   await callAppToolText($, tool, input)
@@ -116,14 +128,21 @@ const unreadFromState = (state: unknown): boolean | undefined => {
 
 const nonEmptyString = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined)
 
+type FastMode = { state?: unknown; disabledReason?: unknown }
+
+const fastModeOf = (value: unknown): FastMode | undefined => (typeof value === 'object' && value !== null ? (value as FastMode) : undefined)
+
 export const parseFacts = (sessionJson: string): LoadedFacts => {
   const session = JSON.parse(sessionJson) as Partial<Record<string, unknown>>
+  const fastMode = fastModeOf(session.fastMode)
   return {
     pinned: typeof session.pinned === 'boolean' ? session.pinned : undefined,
     unread: unreadFromState(session.state),
     model: nonEmptyString(session.model),
     effort: nonEmptyString(session.effort),
     ultracode: undefined,
+    fast: fastMode === undefined ? undefined : fastMode.state === 'on' || fastMode.state === 'cooldown',
+    isFastAvailable: fastMode === undefined ? undefined : fastMode.disabledReason === undefined,
   }
 }
 
@@ -275,14 +294,28 @@ const toggleUnread = async ($: EngineInterface): Promise<void> => {
   await writeField($, 'unread', unread, () => callAppTool($, 'mcp__ccd_sidebar__set_unread', { session_id: 'self', unread }))
 }
 
+const setSessionModel = ($: EngineInterface, model: string): Promise<void> =>
+  callAppTool($, 'mcp__ccd_session_mgmt__set_session_model', { session_id: 'self', model })
+
 const selectModel = async ($: EngineInterface, model: string): Promise<void> => {
   if (modelOptionOf((await latestFacts($)).model)?.value === model) return
-  await writeField($, 'model', model, () => callAppTool($, 'mcp__ccd_session_mgmt__set_session_model', { session_id: 'self', model }))
+  await writeField($, 'model', model, () =>
+    setSessionModel($, model).catch((error: unknown) => {
+      const offered = newestOfFamily(model, error instanceof Error ? error.message : String(error))
+      if (offered === undefined || offered === model) throw error
+      return setSessionModel($, offered)
+    }),
+  )
 }
 
 const selectEffort = async ($: EngineInterface, effort: string): Promise<void> => {
   if ((await latestFacts($)).effort === effort) return
   await writeField($, 'effort', effort, () => callAppTool($, 'mcp__ccd_session_mgmt__set_session_effort', { session_id: 'self', effort }))
+}
+
+const toggleFast = async ($: EngineInterface): Promise<void> => {
+  const fast = !(await latestFacts($)).fast
+  await writeField($, 'fast', fast, () => callAppTool($, 'mcp__ccd_session_mgmt__set_session_fast_mode', { session_id: 'self', enabled: fast }))
 }
 
 export const ultracodeFromEffortOutput = (text: string | undefined): boolean | undefined => {
@@ -305,6 +338,12 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     stopSync()
     return next(e)
+  })
+
+  on('session.detach', async ($, e, next) => {
+    const result = await next(e)
+    if ((await $.session.surfaces()).length === 0) stopSync()
+    return result
   })
 
   on('command.run', { command: 'effort' }, async ($, e, next) => {
@@ -374,6 +413,7 @@ export const register: Register = on => {
         {radioGroup('model', MODELS, option => option === currentModel, option => selectModel($, option.value))}
         {radioGroup('effort', EFFORTS, option => option.value === facts.effort, option => selectEffort($, option.value))}
         {radioGroup('ultracode', ULTRACODE_OPTIONS, () => facts.ultracode, () => toggleUltracode($))}
+        {facts.isFastAvailable ? radioGroup('fast', FAST_OPTIONS, () => facts.fast, () => toggleFast($)) : undefined}
       </Box>
     )
   })

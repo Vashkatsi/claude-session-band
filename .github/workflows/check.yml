@@ -1,0 +1,44 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: A change to the mod's code bumps plugin.json's version
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "No earlier commit to compare with."
+            exit 0
+          fi
+          if git diff --quiet "$BASE" HEAD -- hooks types; then
+            exit 0
+          fi
+          before=$(git show "$BASE:.claude-plugin/plugin.json" | jq -r .version)
+          after=$(jq -r .version .claude-plugin/plugin.json)
+          if [ "$before" = "$after" ]; then
+            echo "::error file=.claude-plugin/plugin.json::hooks/ or types/ changed but the version is still $after. Installed copies update only when it changes."
+            exit 1
+          fi

@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "test": "claude plugin test ."
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { FULL_BAND_COLUMNS, ICONS, isCompactWidth, isSameValue, mergeFacts, modelOptionOf, parseFacts, ultracodeFromEffortOutput } from './register'
+import { FULL_BAND_COLUMNS, ICONS, isCompactWidth, isSameValue, mergeFacts, modelOptionOf, newestOfFamily, parseFacts, ultracodeFromEffortOutput } from './register'
 
 const BAND = { plugin: 'session-band', component: 'AbovePrompt', props: {
     hasSurvey: false,
@@ -20,8 +20,13 @@ test('parses the app session facts', () => {
     model: 'claude-opus-5-5',
     effort: 'high',
     ultracode: undefined,
+    fast: undefined,
+    isFastAvailable: undefined,
   })
-  expect(parseFacts('{}')).toEqual({ pinned: undefined, unread: undefined, model: undefined, effort: undefined, ultracode: undefined })
+  expect(parseFacts('{}')).toEqual({ pinned: undefined, unread: undefined, model: undefined, effort: undefined, ultracode: undefined, fast: undefined, isFastAvailable: undefined })
+  expect(parseFacts('{"fastMode":{"state":"on"}}')).toMatchObject({ fast: true, isFastAvailable: true })
+  expect(parseFacts('{"fastMode":{"state":"cooldown"}}')).toMatchObject({ fast: true, isFastAvailable: true })
+  expect(parseFacts('{"fastMode":{"state":"off","disabledReason":"sdk_opt_in_required"}}')).toMatchObject({ fast: false, isFastAvailable: false })
 })
 
 for (const surface of ['terminal', 'desktop'] as const) {
@@ -70,8 +75,8 @@ for (const surface of ['terminal', 'desktop'] as const) {
 }
 
 test('a refresh keeps only the fields the user owns', () => {
-  const current = { pinned: false, unread: true, model: 'a', effort: 'high', ultracode: true }
-  const loaded = { pinned: true, unread: false, model: 'b', effort: 'max', ultracode: false }
+  const current = { pinned: false, unread: true, model: 'a', effort: 'high', ultracode: true, fast: false, isFastAvailable: true }
+  const loaded = { pinned: true, unread: false, model: 'b', effort: 'max', ultracode: false, fast: true, isFastAvailable: true }
   const userOwned = new Set(['model', 'ultracode'])
   expect(mergeFacts(current, loaded, field => userOwned.has(field))).toEqual({
     pinned: true,
@@ -79,6 +84,8 @@ test('a refresh keeps only the fields the user owns', () => {
     model: 'a',
     effort: 'max',
     ultracode: true,
+    fast: true,
+    isFastAvailable: true,
   })
   expect(mergeFacts(null, loaded, () => true)).toEqual(loaded)
 })
@@ -87,7 +94,7 @@ test('the envelope follows the app: read once the session is idle, unchanged whi
   expect(parseFacts('{"state":"idle"}').unread).toBe(false)
   expect(parseFacts('{"state":"unread"}').unread).toBe(true)
   expect(parseFacts('{"state":"working"}').unread).toBeUndefined()
-  const current = { pinned: false, unread: true, model: 'a', effort: 'high', ultracode: false }
+  const current = { pinned: false, unread: true, model: 'a', effort: 'high', ultracode: false, fast: false, isFastAvailable: false }
   const working = { ...current, unread: undefined }
   expect(mergeFacts(current, working, () => false).unread).toBe(true)
   expect(mergeFacts(current, { ...current, unread: false }, () => false).unread).toBe(false)
@@ -312,4 +319,121 @@ test('a session nobody sees reads nothing', async ($, on) => {
   await $.session.start({ cwd: '/', surface: null, isInteractive: false })
   await clock.advance(10_000)
   expect(reads).toBe(0)
+})
+
+test('a model id the app no longer offers falls back to the newest of its family from the app list', async ($, on) => {
+  const clock = mock.clock(on)
+  const modelCalls: string[] = []
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('settings.read', () => ({ value: { ultracode: false } }))
+  on('ui.toast', () => ({ value: undefined }))
+  appOverMcp(on, () => ({ pinned: false, state: 'idle', model: 'claude-fable-5-2', effort: 'high' }))
+  on('tool.call', (_, e) => {
+    const { tool, model } = e as unknown as { tool: string; model?: string }
+    if (!tool.endsWith('set_session_model')) return { result: { text: 'ok' } }
+    modelCalls.push(String(model))
+    if (model === 'claude-opus-5-10') return { result: { text: 'ok' } }
+    const text = `Unknown model ${model}. The picker offers: claude-opus-5-9, claude-opus-5-10, claude-fable-5-2, claude-sonnet-5-5`
+    return { isError: true, result: text, text }
+  })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: false })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await clock.settle()
+  await ui.press({ key: 'model:opus' })
+  expect(modelCalls).toEqual(['claude-opus-5-5', 'claude-opus-5-10'])
+  expect(JSON.stringify(await ui.find({ type: 'Button', key: 'model:opus' }))).toContain(SELECTED)
+  await ui.unmount()
+})
+
+test('the newest of a family is read from the app text, sentence punctuation aside', () => {
+  expect(newestOfFamily('claude-opus-5-5', 'Offered: claude-opus-5-9, claude-opus-5-10.')).toBe('claude-opus-5-10')
+  expect(newestOfFamily('claude-sonnet-5-5', 'Offered: claude-opus-5-10, claude-sonnet-5-6.')).toBe('claude-sonnet-5-6')
+  expect(newestOfFamily('claude-sonnet-5-5', 'Offered: claude-opus-5-10.')).toBeUndefined()
+})
+
+test('the effort radio offers Low', async ($, on) => {
+  const clock = mock.clock(on)
+  const efforts: string[] = []
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('settings.read', () => ({ value: { ultracode: false } }))
+  appOverMcp(on, () => ({ pinned: false, state: 'idle', model: 'claude-opus-5-5', effort: 'low' }))
+  on('tool.call', (_, e) => {
+    const { effort } = e as unknown as { effort?: string }
+    if (effort !== undefined) efforts.push(effort)
+    return { result: { text: 'ok' } }
+  })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: false })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await clock.settle()
+  expect(JSON.stringify(await ui.find({ type: 'Button', key: 'effort:low' }))).toContain(SELECTED)
+  await ui.press({ key: 'effort:high' })
+  await ui.press({ key: 'effort:low' })
+  expect(efforts).toEqual(['high', 'low'])
+  await ui.unmount()
+})
+
+test('Fast follows the app and toggles fast mode where the session can serve it', async ($, on) => {
+  const clock = mock.clock(on)
+  const fastCalls: unknown[] = []
+  let fastMode: Record<string, unknown> = { state: 'off' }
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('settings.read', () => ({ value: { ultracode: false } }))
+  on('mcp.call', () => ({
+    value: { content: [{ type: 'text', text: JSON.stringify({ pinned: false, state: 'idle', model: 'claude-opus-5-5', effort: 'high', fastMode }) }], isError: false },
+  }))
+  on('tool.call', (_, e) => {
+    const { tool, enabled } = e as unknown as { tool: string; enabled?: boolean }
+    if (tool.endsWith('set_session_fast_mode')) {
+      fastCalls.push(enabled)
+      fastMode = { state: enabled ? 'on' : 'off' }
+    }
+    return { result: { text: 'ok' } }
+  })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: false })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await clock.settle()
+  expect(JSON.stringify(await ui.find({ type: 'Button', key: 'fast:on' }))).not.toContain(SELECTED)
+  await ui.press({ key: 'fast:on' })
+  expect(fastCalls).toEqual([true])
+  await clock.advance(3000)
+  expect(JSON.stringify(await ui.find({ type: 'Button', key: 'fast:on' }))).toContain(SELECTED)
+
+  fastMode = { state: 'off', disabledReason: 'sdk_opt_in_required' }
+  await clock.advance(61_000)
+  expect(await ui.find({ type: 'Button', key: 'fast:on' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('polling rests once the last surface detaches and resumes when the band draws again', async ($, on) => {
+  const clock = mock.clock(on)
+  let reads = 0
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('settings.read', () => ({ value: { ultracode: false } }))
+  on('mcp.call', () => {
+    reads += 1
+    return { value: { content: [{ type: 'text', text: '{"pinned":false,"state":"idle","model":"claude-opus-5-5","effort":"high"}' }], isError: false } }
+  })
+
+  on('session.detach', (_, e) => ({ clientId: e.clientId }))
+  on('session.surfaces', () => ({ value: [] }))
+
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  const seen = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await clock.settle()
+  await clock.advance(3000)
+  await seen.unmount()
+  await $.session.detach({ surface: 'desktop', clientId: 'desktop-1', reason: 'detach' })
+  const readsWhenLeft = reads
+  expect(readsWhenLeft).toBeGreaterThan(0)
+  await clock.advance(9000)
+  expect(reads).toBe(readsWhenLeft)
+
+  const back = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await clock.settle()
+  await clock.advance(3000)
+  expect(reads).toBeGreaterThan(readsWhenLeft)
+  await back.unmount()
 })

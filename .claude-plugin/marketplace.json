@@ -1,5 +1,13 @@
 {
   "name": "claude-session-band",
-  "owner": { "name": "Vashkatsi" },
-  "plugins": [{ "name": "session-band", "source": "./" }]
+  "owner": {
+    "name": "Vashkatsi"
+  },
+  "description": "session-band: a Claude Code mod that puts pin, unread, model, effort, Ultracode and Fast mode in one row above the prompt",
+  "plugins": [
+    {
+      "name": "session-band",
+      "source": "./"
+    }
+  ]
 }
